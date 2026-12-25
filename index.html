@@ -521,7 +521,7 @@
       to { opacity: 1; transform: translateX(0); }
     }
 
-    /* Reticle */
+    /* Reticle & AR Lock Indicator */
     #reticle {
       position: absolute;
       left: 50%;
@@ -536,6 +536,38 @@
       width: 100%;
       height: 100%;
       overflow: visible;
+    }
+
+    #arLockStatus {
+      position: absolute;
+      left: 50%;
+      top: calc(50% + 48px);
+      transform: translateX(-50%);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      background: rgba(7, 11, 20, 0.78);
+      border: 1px solid rgba(0, 229, 255, 0.45);
+      color: var(--cyan);
+      white-space: nowrap;
+      pointer-events: none;
+      display: none;
+    }
+
+    #arLockStatus.locked {
+      background: rgba(57, 255, 20, 0.2);
+      border-color: var(--green);
+      color: var(--green);
+      box-shadow: 0 0 12px rgba(57, 255, 20, 0.4);
+    }
+
+    #arLockStatus.warn {
+      background: rgba(255, 184, 0, 0.18);
+      border-color: var(--amber);
+      color: var(--amber);
     }
 
     /* Bottom HUD Controls */
@@ -601,6 +633,7 @@
       border-radius: 12px;
       padding: 8px 10px;
       backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
     }
 
     .bar-track {
@@ -691,6 +724,7 @@
       text-align: center;
       display: none;
       backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
     }
 
     #toast {
@@ -744,6 +778,8 @@
       margin-top: 8px;
     }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
 </head>
 <body>
   <video id="cameraFeed" playsinline autoplay muted></video>
@@ -814,7 +850,7 @@
             <span class="mode-title">TEAM BATTLE</span>
             <span class="pill">FIRST TO 20</span>
           </div>
-          <div class="mode-desc">Cyan Pulse vs Volt Green holographic agents. Play solo with AI bots or live in Lobby.</div>
+          <div class="mode-desc">Cyan Pulse vs Volt Green real-person AR laser tag. Shots hit only when a player enters your camera zone.</div>
         </button>
 
         <button class="mode-card" data-mode="free">
@@ -822,7 +858,7 @@
             <span class="mode-title">FREE BATTLE</span>
             <span class="pill danger">FFA TO 15</span>
           </div>
-          <div class="mode-desc">Every agent for themselves in a 2-minute high-speed laser tag showdown.</div>
+          <div class="mode-desc">Every agent for themselves in a 2-minute real-person AR laser tag showdown.</div>
         </button>
       </div>
 
@@ -855,10 +891,10 @@
           <span id="netStatusPill" class="pill offline">OFFLINE SIM</span>
         </div>
         <div class="row">
-          <input id="relayUrlInput" type="url" placeholder="wss://your-server.onrender.com" />
+          <input id="relayUrlInput" type="url" value="wss://pulsegrid-ar.onrender.com" placeholder="wss://pulsegrid-ar.onrender.com" />
           <button class="btn btn-sm" id="btnConnectRelay">Connect</button>
         </div>
-        <div class="sub" style="font-size:11px;">Leave blank to test offline with AI bots. Paste your Render <code>wss://</code> URL for live cross-phone matches.</div>
+        <div class="sub" style="font-size:11px;">Pre-filled with your live Render relay server. Leave blank to test offline with AI bots.</div>
       </div>
 
       <!-- Lobby Entry (Create / Join) -->
@@ -890,7 +926,6 @@
         </div>
 
         <div id="roomCodeDisplay" class="code-display">-----</div>
-
         <div class="roster-list" id="rosterList"></div>
 
         <div class="grid-2" style="margin-bottom:10px;" id="teamSwitchRow">
@@ -953,6 +988,14 @@
             <div style="font-size:11px;color:var(--muted);">Falls back to Holo Sim grid if blocked</div>
           </div>
           <input type="checkbox" id="optCamera" checked />
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight:700;">Real-Person AR Hit Detection</div>
+            <div style="font-size:11px;color:var(--muted);">Only hit players inside your camera crosshair zone</div>
+          </div>
+          <input type="checkbox" id="optPersonDetect" checked />
         </div>
 
         <div class="toggle-row">
@@ -1059,14 +1102,14 @@
 
     <div id="reticle">
       <svg viewBox="0 0 68 68">
-        <circle cx="34" cy="34" r="24" fill="none" stroke="rgba(0,229,255,0.35)" stroke-width="1.5" />
+        <circle id="reticleRing" cx="34" cy="34" r="24" fill="none" stroke="rgba(0,229,255,0.35)" stroke-width="1.5" />
         <circle id="reloadRing" cx="34" cy="34" r="24" fill="none" stroke="#39FF14" stroke-width="3"
                 stroke-dasharray="150.8" stroke-dashoffset="150.8" transform="rotate(-90 34 34)" />
         <line x1="34" y1="6" x2="34" y2="15" stroke="#00E5FF" stroke-width="2" />
         <line x1="34" y1="53" x2="34" y2="62" stroke="#00E5FF" stroke-width="2" />
         <line x1="6" y1="34" x2="15" y2="34" stroke="#00E5FF" stroke-width="2" />
         <line x1="53" y1="34" x2="62" y2="34" stroke="#00E5FF" stroke-width="2" />
-        <circle id="reticleDot" cx="34" cy="34" r="2.2" fill="#39FF14" />
+        <circle id="reticleDot" cx="34" cy="34" r="2.5" fill="#00E5FF" />
         <g id="hitMarker" opacity="0" stroke="#00E5FF" stroke-width="2.5" stroke-linecap="round">
           <line x1="22" y1="22" x2="28" y2="28" />
           <line x1="46" y1="22" x2="40" y2="28" />
@@ -1075,6 +1118,8 @@
         </g>
       </svg>
     </div>
+
+    <div id="arLockStatus">AR AI LOADING...</div>
 
     <div id="respawnBanner">
       <div style="font-weight:900;letter-spacing:2px;color:var(--red);">TAGGED OUT</div>
@@ -1130,10 +1175,11 @@
         .replace(/'/g, '&#39;');
     }
 
+    const DEFAULT_RELAY_URL = 'wss://pulsegrid-ar.onrender.com';
     const STORAGE_KEY = 'pulsegrid_ar_v2';
     const defaultProfile = {
       callsign: 'AGENT-' + Math.floor(10 + Math.random() * 89),
-      relayUrl: '',
+      relayUrl: DEFAULT_RELAY_URL,
       matches: 0,
       kills: 0,
       bestScore: 0,
@@ -1141,6 +1187,7 @@
       shotsHit: 0,
       settings: {
         camera: true,
+        personDetect: true,
         gyro: true,
         lowFps: false,
         sensitivity: 1.0,
@@ -1154,6 +1201,7 @@
         return {
           ...defaultProfile,
           ...raw,
+          relayUrl: raw.relayUrl || DEFAULT_RELAY_URL,
           settings: { ...defaultProfile.settings, ...(raw.settings || {}) },
         };
       } catch {
@@ -1311,8 +1359,7 @@
     const sfx = new SoundEngine();
 
     // ==============================
-    // EMBEDDED PULSEGRIDNET CLIENT
-    // (Wired 1:1 to server/server.js)
+    // PULSEGRIDNET WEBSOCKET CLIENT
     // ==============================
     class PulseGridNet {
       constructor(handlers = {}) {
@@ -1413,7 +1460,7 @@
     // GAME STATE & CONSTANTS
     // ==============================
     const MAX_AMMO = 12;
-    const FIRE_COOLDOWN = 0.18;
+    const FIRE_COOLDOWN = 0.22;
     const RELOAD_TIME = 1.4;
     const MAX_HP = 100;
     const MAX_SHIELD = 50;
@@ -1432,11 +1479,9 @@
       timeLeft: 120,
       teamScores: { cyan: 0, green: 0 },
 
-      // Lobby room state
-      room: null, // { code, mode, status, hostId, players: Map }
+      room: null,
       botBackfill: true,
 
-      // Local player
       me: {
         id: 'local',
         name: profile.callsign,
@@ -1463,15 +1508,10 @@
         muzzleFlash: 0,
       },
 
-      // Entities
-      drones: [],       // { id, tier, x, y, z, vx, vy, vz, hp, maxHp, radius, coreR, attackCd, phase, hitFlash }
-      avatars: new Map(), // id -> { id, name, team, x, y, z, tx, ty, tz, yaw, hp, shield, alive, score, kills, deaths, isBot, aiTimer, fireCd, hitFlash }
-      beams: [],        // pooled
-      sparks: [],       // pooled
-      bolts: [],        // enemy plasma projectiles
-      floatTexts: [],   // damage popups
+      drones: [],
+      avatars: new Map(),
+      floatTexts: [],
 
-      // Input & sensors
       firingHeld: false,
       joyX: 0,
       joyY: 0,
@@ -1484,12 +1524,121 @@
       cameraActive: false,
       cameraStream: null,
 
-      // Net sync timer
       lastPoseSentAt: 0,
       hitMarkerTimer: 0,
       hitMarkerCrit: false,
       shakeTimer: 0,
     };
+
+    // ==============================
+    // CONTINUOUS REAL-PERSON AR DETECTOR (COCO-SSD)
+    // ==============================
+    let pgPersonModel = null;
+    let pgPersonLoading = false;
+    let pgPersonLoadFailed = false;
+    let pgPersonDetectBusy = false;
+    let pgLastPersonBox = null; // [x, y, w, h] in video pixel coords
+    let pgPersonLocked = false;
+    let pgLastLockAt = 0;
+
+    async function loadPersonDetector() {
+      if (pgPersonModel || pgPersonLoading) return;
+      if (typeof cocoSsd === 'undefined') {
+        pgPersonLoadFailed = true;
+        return;
+      }
+      pgPersonLoading = true;
+      pgPersonLoadFailed = false;
+      try {
+        pgPersonModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+        console.log('PulseGrid AR: Person detector ready');
+        showToast('AR Person Lock Ready!');
+      } catch (e) {
+        pgPersonLoadFailed = true;
+        console.warn('Person detector failed to load:', e);
+        showToast('AR AI failed to load — check internet.');
+      } finally {
+        pgPersonLoading = false;
+      }
+    }
+
+    function getCoverTransform(videoEl, targetW, targetH) {
+      const vW = videoEl.videoWidth || 1;
+      const vH = videoEl.videoHeight || 1;
+      const scale = Math.max(targetW / vW, targetH / vH);
+      const offsetX = (targetW - vW * scale) * 0.5;
+      const offsetY = (targetH - vH * scale) * 0.5;
+      return { vW, vH, scale, offsetX, offsetY };
+    }
+
+    async function detectPersonInCamera() {
+      const videoEl = $('cameraFeed');
+      if (!pgPersonModel || !videoEl || videoEl.readyState < 2 || pgPersonDetectBusy) {
+        return pgPersonLocked;
+      }
+      pgPersonDetectBusy = true;
+      try {
+        const predictions = await pgPersonModel.detect(videoEl);
+        const cx = videoEl.videoWidth / 2;
+        const cy = videoEl.videoHeight / 2;
+
+        // Collect all valid person detections whose expanded box covers the center crosshair
+        const candidates = predictions.filter((p) => {
+          if (p.class !== 'person' || p.score < 0.42) return false;
+          const [x, y, w, h] = p.bbox;
+          const padX = w * 0.12;
+          const padY = h * 0.08;
+          return cx >= (x - padX) && cx <= (x + w + padX) &&
+                 cy >= (y - padY) && cy <= (y + h + padY);
+        });
+
+        // Prefer the person closest to the exact center of the crosshair
+        candidates.sort((a, b) => {
+          const ax = a.bbox[0] + a.bbox[2] / 2;
+          const ay = a.bbox[1] + a.bbox[3] / 2;
+          const bx = b.bbox[0] + b.bbox[2] / 2;
+          const by = b.bbox[1] + b.bbox[3] / 2;
+          return Math.hypot(ax - cx, ay - cy) - Math.hypot(bx - cx, by - cy);
+        });
+
+        if (candidates.length > 0) {
+          pgLastPersonBox = candidates[0].bbox;
+          pgPersonLocked = true;
+          pgLastLockAt = Date.now();
+        } else if (Date.now() - pgLastLockAt > 300) {
+          // Small 300ms grace period to prevent single-frame flicker misses
+          pgLastPersonBox = null;
+          pgPersonLocked = false;
+        }
+        return pgPersonLocked;
+      } catch {
+        pgPersonLocked = false;
+        pgLastPersonBox = null;
+        return false;
+      } finally {
+        pgPersonDetectBusy = false;
+      }
+    }
+
+    async function runPersonDetectLoop() {
+      const isPvp = (state.mode === 'team' || state.mode === 'free');
+      if (state.running && !state.paused && state.cameraActive && profile.settings.personDetect && isPvp) {
+        if (!pgPersonModel && !pgPersonLoading && !pgPersonLoadFailed) {
+          loadPersonDetector();
+        } else if (pgPersonModel) {
+          await detectPersonInCamera();
+        }
+      } else {
+        pgPersonLocked = false;
+        pgLastPersonBox = null;
+      }
+      setTimeout(runPersonDetectLoop, 120);
+    }
+
+    window.addEventListener('load', () => {
+      loadPersonDetector();
+      runPersonDetectLoop();
+    });
 
     // ==============================
     // OBJECT POOLS
@@ -1504,8 +1653,8 @@
       b.x1 = x1; b.y1 = y1; b.z1 = z1;
       b.x2 = x2; b.y2 = y2; b.z2 = z2;
       b.color = color;
-      b.life = 0.11;
-      b.maxLife = 0.11;
+      b.life = 0.12;
+      b.maxLife = 0.12;
     }
 
     function spawnSparks(x, y, z, color, count = 10) {
@@ -1545,7 +1694,7 @@
 
     function addFloatText(x, y, z, text, color) {
       if (state.floatTexts.length > 24) state.floatTexts.shift();
-      state.floatTexts.push({ x, y, z, text, color, life: 0.75, maxLife: 0.75 });
+      state.floatTexts.push({ x, y, z, text, color, life: 0.78, maxLife: 0.78 });
     }
 
     function addKillFeed(text, color = '#00E5FF') {
@@ -1560,7 +1709,7 @@
     }
 
     // ==============================
-    // NETWORKING HANDLERS (18 EVENTS)
+    // NETWORKING HANDLERS
     // ==============================
     function syncRoomToLobbyUI() {
       const r = state.room;
@@ -1691,7 +1840,6 @@
         updateNetBadge();
         if (wasPlaying) {
           showToast('Relay disconnected — continuing in Offline Sim.');
-          // Convert remaining opponents to local bots so match never freezes
           for (const av of state.avatars.values()) {
             av.isBot = true;
             av.aiTimer = 0.5;
@@ -1808,7 +1956,7 @@
         }
       },
 
-      reload_started(msg) {
+      reload_started() {
         state.me.reloading = true;
         state.me.reloadElapsed = 0;
         sfx.reload();
@@ -1940,7 +2088,6 @@
     async function initSensorsAndCamera() {
       sfx.unlock();
 
-      // Rear camera passthrough
       const video = $('cameraFeed');
       if (profile.settings.camera && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         try {
@@ -1954,6 +2101,7 @@
           await video.play();
           video.style.display = 'block';
           state.cameraActive = true;
+          loadPersonDetector();
         } catch {
           video.style.display = 'none';
           state.cameraActive = false;
@@ -1964,7 +2112,6 @@
         state.cameraActive = false;
       }
 
-      // iOS-safe Gyroscope permission
       if (profile.settings.gyro && typeof DeviceOrientationEvent !== 'undefined') {
         try {
           if (typeof DeviceOrientationEvent.requestPermission === 'function') {
@@ -2022,6 +2169,8 @@
       }
       $('cameraFeed').style.display = 'none';
       state.cameraActive = false;
+      pgPersonLocked = false;
+      pgLastPersonBox = null;
     }
 
     // ==============================
@@ -2086,7 +2235,7 @@
     function spawnLocalBots(mode) {
       state.avatars.clear();
       const names = ['NOVA-7', 'VEX-9', 'KAIRO', 'ZED-4', 'LYRA'];
-      const count = mode === 'team' ? 5 : 5;
+      const count = 5;
       for (let i = 0; i < count; i++) {
         const team = mode === 'team' ? (i < 2 ? state.me.team : (state.me.team === 'cyan' ? 'green' : 'cyan')) : (i % 2 === 0 ? 'green' : 'cyan');
         const angle = (Math.PI * 2 * (i + 0.5)) / count;
@@ -2124,7 +2273,7 @@
       state.mode = mode;
       state.wave = 1;
       state.teamScores = { cyan: 0, green: 0 };
-      state.timeLeft = mode === 'team' ? 150 : mode === 'free' ? 120 : 120;
+      state.timeLeft = mode === 'team' ? 150 : 120;
       state.drones = [];
       state.avatars.clear();
       for (const b of beamPool) b.active = false;
@@ -2163,7 +2312,6 @@
         state.drones = [];
       }
 
-      // Position local player along a ring so players don't stack at (0,0,0)
       const idx = Math.max(0, (roomData.players || []).findIndex((p) => p.id === state.me.id));
       const ang = idx * 1.25;
       state.me.x = Math.sin(ang) * 4;
@@ -2189,8 +2337,8 @@
       state.paused = false;
       state.firingHeld = false;
       $('hud').classList.remove('active');
+      $('arLockStatus').style.display = 'none';
 
-      // Persist local stats
       profile.matches += 1;
       profile.kills += state.me.kills;
       profile.shotsFired += state.me.shotsFired;
@@ -2211,7 +2359,7 @@
     }
 
     // ==============================
-    // COMBAT & SHOOTING
+    // COMBAT & STRICT REAL-PERSON PVP HIT DETECTION
     // ==============================
     function triggerReload() {
       const m = state.me;
@@ -2251,7 +2399,22 @@
       $('respawnBanner').style.display = show ? 'block' : 'none';
     }
 
-    function fireWeapon() {
+    function findNearestEnemyAvatar() {
+      let best = null;
+      let bestDist = Infinity;
+      for (const av of state.avatars.values()) {
+        if (!av.alive) continue;
+        if (state.mode === 'team' && av.team === state.me.team) continue;
+        const dist = Math.hypot(av.x - state.me.x, av.y - state.me.y, av.z - state.me.z);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = av;
+        }
+      }
+      return best;
+    }
+
+    async function fireWeapon() {
       const m = state.me;
       if (!state.running || state.paused || !m.alive) return;
       if (m.fireCooldown > 0 || m.reloading) return;
@@ -2269,17 +2432,15 @@
       sfx.laser(false);
       updateHudVitals();
 
-      // IMPORTANT: Send 'fire' BEFORE 'hit_claim' so server grants shotCredits!
+      // Send 'fire' BEFORE 'hit_claim' so server grants shotCredits
       const isLive = state.online && net.connected && state.inRoom;
       if (isLive) net.fire();
 
-      // Forward ray direction from player's yaw & pitch
       const cosP = Math.cos(m.pitch);
       const dx = Math.sin(m.yaw) * cosP;
       const dy = Math.sin(m.pitch);
       const dz = -Math.cos(m.yaw) * cosP;
 
-      // Muzzle world origin slightly down-right
       const rightX = Math.cos(m.yaw);
       const rightZ = Math.sin(m.yaw);
       const ox = m.x + rightX * 0.28 + dx * 0.45;
@@ -2292,43 +2453,68 @@
       let hitCrit = false;
       let hitPos = [m.x + dx * 32, m.y + dy * 32, m.z + dz * 32];
 
-      // Check drones
-      for (const d of state.drones) {
-        const vx = d.x - m.x, vy = d.y - m.y, vz = d.z - m.z;
-        const proj = vx * dx + vy * dy + vz * dz;
-        if (proj <= 0.4 || proj >= bestDist) continue;
-        const cx = m.x + dx * proj - d.x;
-        const cy = m.y + dy * proj - d.y;
-        const cz = m.z + dz * proj - d.z;
-        const distSq = cx * cx + cy * cy + cz * cz;
-        const hitR = d.radius + 0.18; // generous mobile aim-assist
-        if (distSq <= hitR * hitR) {
-          bestDist = proj;
-          hitObj = d;
-          hitType = 'drone';
-          hitCrit = distSq <= (d.coreR + 0.12) * (d.coreR + 0.12);
-          hitPos = [d.x, d.y, d.z];
-        }
-      }
+      const isPvp = (state.mode === 'team' || state.mode === 'free');
 
-      // Check enemy avatars (PvP / Team / Free)
-      if (state.mode === 'team' || state.mode === 'free') {
-        for (const av of state.avatars.values()) {
-          if (!av.alive) continue;
-          if (state.mode === 'team' && av.team === m.team) continue;
-          const vx = av.x - m.x, vy = av.y - m.y, vz = av.z - m.z;
+      if (!isPvp) {
+        // SOLO & SURVIVAL: hit drones
+        for (const d of state.drones) {
+          const vx = d.x - m.x, vy = d.y - m.y, vz = d.z - m.z;
           const proj = vx * dx + vy * dy + vz * dz;
           if (proj <= 0.4 || proj >= bestDist) continue;
-          const cx = m.x + dx * proj - av.x;
-          const cy = m.y + dy * proj - av.y;
-          const cz = m.z + dz * proj - av.z;
+          const cx = m.x + dx * proj - d.x;
+          const cy = m.y + dy * proj - d.y;
+          const cz = m.z + dz * proj - d.z;
           const distSq = cx * cx + cy * cy + cz * cz;
-          if (distSq <= 0.85 * 0.85) {
+          const hitR = d.radius + 0.18;
+          if (distSq <= hitR * hitR) {
             bestDist = proj;
-            hitObj = av;
-            hitType = 'player';
-            hitCrit = Math.abs(cy - 0.35) < 0.28 && Math.hypot(cx, cz) < 0.32;
-            hitPos = [av.x, av.y + (hitCrit ? 0.35 : 0), av.z];
+            hitObj = d;
+            hitType = 'drone';
+            hitCrit = distSq <= (d.coreR + 0.12) * (d.coreR + 0.12);
+            hitPos = [d.x, d.y, d.z];
+          }
+        }
+      } else {
+        // TEAM & FREE BATTLE: NEVER hit drones.
+        if (state.cameraActive && profile.settings.personDetect) {
+          // Strict real-person camera-zone check (no virtual avatar fallback when camera AR is ON)
+          let locked = pgPersonLocked && (Date.now() - pgLastLockAt <= 350);
+          if (!locked && pgPersonModel && !pgPersonDetectBusy) {
+            locked = await detectPersonInCamera();
+          }
+          if (locked) {
+            const enemy = findNearestEnemyAvatar();
+            if (enemy) {
+              hitObj = enemy;
+              hitType = 'player';
+              hitCrit = false;
+              hitPos = [m.x + dx * 6, m.y + dy * 6, m.z + dz * 6];
+            } else {
+              addFloatText(m.x + dx * 6, m.y + dy * 6, m.z + dz * 6, 'NO ENEMY', '#FFB800');
+            }
+          } else {
+            const msg = pgPersonModel ? 'MISS — NO PLAYER' : 'AR AI LOADING...';
+            addFloatText(m.x + dx * 6, m.y + dy * 6, m.z + dz * 6, msg, '#FFB800');
+          }
+        } else {
+          // Virtual 3D avatar raycast ONLY when camera is off or Real-Person Detection is turned off in Settings
+          for (const av of state.avatars.values()) {
+            if (!av.alive) continue;
+            if (state.mode === 'team' && av.team === m.team) continue;
+            const vx = av.x - m.x, vy = av.y - m.y, vz = av.z - m.z;
+            const proj = vx * dx + vy * dy + vz * dz;
+            if (proj <= 0.4 || proj >= bestDist) continue;
+            const cx = m.x + dx * proj - av.x;
+            const cy = m.y + dy * proj - av.y;
+            const cz = m.z + dz * proj - av.z;
+            const distSq = cx * cx + cy * cy + cz * cz;
+            if (distSq <= 0.85 * 0.85) {
+              bestDist = proj;
+              hitObj = av;
+              hitType = 'player';
+              hitCrit = Math.abs(cy - 0.35) < 0.28 && Math.hypot(cx, cz) < 0.32;
+              hitPos = [av.x, av.y + (hitCrit ? 0.35 : 0), av.z];
+            }
           }
         }
       }
@@ -2343,7 +2529,10 @@
         sfx.hit(hitCrit);
         const dmg = hitCrit ? 40 : 22;
         spawnSparks(hitPos[0], hitPos[1], hitPos[2], hitCrit ? '#39FF14' : '#00E5FF', hitCrit ? 14 : 8);
-        addFloatText(hitPos[0], hitPos[1] + 0.45, hitPos[2], hitCrit ? `CRIT ${dmg}!` : `${dmg}`, hitCrit ? '#39FF14' : '#00E5FF');
+        const label = hitType === 'player'
+          ? (hitCrit ? `CRIT ${hitObj.name} -${dmg}` : `HIT ${hitObj.name} -${dmg}`)
+          : (hitCrit ? `CRIT ${dmg}!` : `${dmg}`);
+        addFloatText(hitPos[0], hitPos[1] + 0.45, hitPos[2], label, hitCrit ? '#39FF14' : '#00E5FF');
 
         if (isLive) {
           net.claimHit(hitType, hitObj.id, hitCrit);
@@ -2454,8 +2643,8 @@
     function updateSimulation(dt, nowMs) {
       const m = state.me;
       const isLive = state.online && net.connected && state.inRoom;
+      const isPvp = (state.mode === 'team' || state.mode === 'free');
 
-      // Cooldowns & animations
       if (m.fireCooldown > 0) m.fireCooldown = Math.max(0, m.fireCooldown - dt);
       if (m.recoil > 0) m.recoil = Math.max(0, m.recoil - dt * 6.5);
       if (m.muzzleFlash > 0) m.muzzleFlash = Math.max(0, m.muzzleFlash - dt);
@@ -2470,7 +2659,6 @@
         }
       }
 
-      // Reload progress
       if (m.reloading) {
         m.reloadElapsed += dt;
         const pct = clamp(m.reloadElapsed / RELOAD_TIME, 0, 1);
@@ -2485,7 +2673,6 @@
         $('reloadRing').setAttribute('stroke-dashoffset', '150.8');
       }
 
-      // Respawn timer (offline or client countdown display)
       if (!m.alive && m.respawnTimer > 0) {
         m.respawnTimer = Math.max(0, m.respawnTimer - dt);
         $('respawnText').textContent = `Respawning in ${m.respawnTimer.toFixed(1)}s...`;
@@ -2500,7 +2687,6 @@
         }
       }
 
-      // Passive shield regen in offline Solo/Survival
       if (!isLive && m.alive) {
         if (m.shieldRegenDelay > 0) {
           m.shieldRegenDelay -= dt;
@@ -2510,7 +2696,6 @@
         }
       }
 
-      // Movement (virtual thumbstick + WASD)
       let moveFwd = -state.joyY;
       let moveStrafe = state.joyX;
       if (state.keys['KeyW'] || state.keys['ArrowUp']) moveFwd += 1;
@@ -2529,10 +2714,8 @@
         m.z = clamp(m.z + (-cosY * f + sinY * s) * speed * dt, -22, 22);
       }
 
-      // Continuous fire when holding trigger
       if (state.firingHeld) fireWeapon();
 
-      // Match timer (offline modes with timer)
       if (!isLive && (state.mode === 'solo' || state.mode === 'team' || state.mode === 'free')) {
         state.timeLeft -= dt;
         if (state.timeLeft <= 0) {
@@ -2547,25 +2730,26 @@
         }
       }
 
-      // Update drones (hover + strafe + attack)
+      // Drones only update/attack in Solo & Survival
       const timeSec = nowMs * 0.001;
-      for (const d of state.drones) {
-        if (d.hitFlash > 0) d.hitFlash = Math.max(0, d.hitFlash - dt);
-        const strafeAmp = d.tier === 'scout' ? 1.8 : d.tier === 'striker' ? 1.3 : 0.7;
-        d.x = d.baseX + Math.sin(timeSec * 1.4 + d.phase) * strafeAmp;
-        d.y = d.baseY + Math.cos(timeSec * 2.1 + d.phase) * 0.35;
-        d.z = d.baseZ + Math.cos(timeSec * 1.1 + d.phase) * (strafeAmp * 0.6);
+      if (!isPvp) {
+        for (const d of state.drones) {
+          if (d.hitFlash > 0) d.hitFlash = Math.max(0, d.hitFlash - dt);
+          const strafeAmp = d.tier === 'scout' ? 1.8 : d.tier === 'striker' ? 1.3 : 0.7;
+          d.x = d.baseX + Math.sin(timeSec * 1.4 + d.phase) * strafeAmp;
+          d.y = d.baseY + Math.cos(timeSec * 2.1 + d.phase) * 0.35;
+          d.z = d.baseZ + Math.cos(timeSec * 1.1 + d.phase) * (strafeAmp * 0.6);
 
-        d.attackCd -= dt;
-        if (d.attackCd <= 0 && m.alive) {
-          d.attackCd = (d.tier === 'heavy' ? 2.1 : 2.8) + Math.random() * 1.4;
-          const dmg = d.tier === 'heavy' ? 16 : d.tier === 'striker' ? 11 : 7;
-          spawnBolt(d.x, d.y, d.z, m.x, m.y - 0.1, m.z, '#FF3B5C', dmg, `${d.tier.toUpperCase()} Drone`);
-          sfx.laser(true);
+          d.attackCd -= dt;
+          if (d.attackCd <= 0 && m.alive) {
+            d.attackCd = (d.tier === 'heavy' ? 2.1 : 2.8) + Math.random() * 1.4;
+            const dmg = d.tier === 'heavy' ? 16 : d.tier === 'striker' ? 11 : 7;
+            spawnBolt(d.x, d.y, d.z, m.x, m.y - 0.1, m.z, '#FF3B5C', dmg, `${d.tier.toUpperCase()} Drone`);
+            sfx.laser(true);
+          }
         }
       }
 
-      // Update remote avatars (interpolation) and offline AI bots
       for (const av of state.avatars.values()) {
         if (av.hitFlash > 0) av.hitFlash = Math.max(0, av.hitFlash - dt);
         if (!av.isBot) {
@@ -2611,7 +2795,6 @@
         }
       }
 
-      // Update enemy bolts
       for (const p of boltPool) {
         if (!p.active) continue;
         p.x += p.vx * dt;
@@ -2619,14 +2802,12 @@
         p.z += p.vz * dt;
         p.life -= dt;
         if (p.life <= 0) { p.active = false; continue; }
-        const distToMe = Math.hypot(p.x - m.x, p.y - m.y, p.z - m.z);
-        if (distToMe < 0.72) {
+        if (Math.hypot(p.x - m.x, p.y - m.y, p.z - m.z) < 0.72) {
           p.active = false;
           if (!isLive) applyDamageToLocal(p.damage, p.ownerId);
         }
       }
 
-      // Update pooled beams & sparks
       for (const b of beamPool) {
         if (!b.active) continue;
         b.life -= dt;
@@ -2648,7 +2829,6 @@
         if (f.life <= 0) state.floatTexts.splice(i, 1);
       }
 
-      // Throttled 15 Hz pose sync to server.js
       if (isLive && nowMs - state.lastPoseSentAt >= 66) {
         state.lastPoseSentAt = nowMs;
         net.sendPose(
@@ -2657,7 +2837,6 @@
         );
       }
 
-      // Update HUD top bar
       if (state.mode === 'team') {
         $('hudScoreMain').innerHTML = `<span style="color:var(--cyan);">${state.teamScores.cyan}</span> - <span style="color:var(--green);">${state.teamScores.green}</span>`;
       } else {
@@ -2675,7 +2854,47 @@
         $('hudTimerSub').textContent = `KILLS ${m.kills} • ${isLive ? 'LIVE' : timeStr}`;
       }
 
-      // Hitmarker SVG
+      // Reticle & AR Lock status badge
+      const lockEl = $('arLockStatus');
+      const retRing = $('reticleRing');
+      const retDot = $('reticleDot');
+      if (isPvp) {
+        lockEl.style.display = 'block';
+        if (!state.cameraActive) {
+          lockEl.textContent = 'CAMERA OFF • 3D MODE';
+          lockEl.className = 'warn';
+          retRing.setAttribute('stroke', 'rgba(255,184,0,0.65)');
+          retDot.setAttribute('fill', '#FFB800');
+        } else if (!profile.settings.personDetect) {
+          lockEl.textContent = 'PERSON DETECT OFF';
+          lockEl.className = 'warn';
+          retRing.setAttribute('stroke', 'rgba(255,184,0,0.65)');
+          retDot.setAttribute('fill', '#FFB800');
+        } else if (!pgPersonModel) {
+          lockEl.textContent = pgPersonLoadFailed ? 'AR AI LOAD ERROR' : 'AR AI LOADING...';
+          lockEl.className = 'warn';
+          retRing.setAttribute('stroke', 'rgba(255,184,0,0.65)');
+          retDot.setAttribute('fill', '#FFB800');
+        } else if (pgPersonLocked && (Date.now() - pgLastLockAt <= 350)) {
+          const enemy = findNearestEnemyAvatar();
+          lockEl.textContent = enemy
+            ? `LOCKED: ${enemy.name} • HP ${Math.ceil(enemy.hp)}`
+            : 'TARGET LOCKED';
+          lockEl.className = 'locked';
+          retRing.setAttribute('stroke', '#39FF14');
+          retDot.setAttribute('fill', '#39FF14');
+        } else {
+          lockEl.textContent = 'AIM AT PLAYER';
+          lockEl.className = '';
+          retRing.setAttribute('stroke', 'rgba(0,229,255,0.45)');
+          retDot.setAttribute('fill', '#00E5FF');
+        }
+      } else {
+        lockEl.style.display = 'none';
+        retRing.setAttribute('stroke', 'rgba(0,229,255,0.35)');
+        retDot.setAttribute('fill', '#39FF14');
+      }
+
       const hm = $('hitMarker');
       if (state.hitMarkerTimer > 0) {
         hm.setAttribute('opacity', '1');
@@ -2686,7 +2905,7 @@
     }
 
     // ==============================
-    // CUSTOM 3D CANVAS RENDERER
+    // CANVAS RENDERER
     // ==============================
     const canvas = $('gameCanvas');
     const ctx = canvas.getContext('2d');
@@ -2718,7 +2937,7 @@
 
       const sinP = Math.sin(m.pitch), cosP = Math.cos(m.pitch);
       const ry = dy * cosP - rz * sinP;
-      const fz = -dy * sinP - rz * cosP; // positive forward
+      const fz = -dy * sinP - rz * cosP;
 
       if (fz <= 0.15) return null;
       const scale = focal / fz;
@@ -2732,8 +2951,23 @@
       };
     }
 
+    function drawRoundedRectPath(x, y, w, h, r) {
+      if (typeof ctx.roundRect === 'function') {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+        return;
+      }
+      const rad = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rad);
+      ctx.arcTo(x + w, y + h, x, y + h, rad);
+      ctx.arcTo(x, y + h, x, y, rad);
+      ctx.arcTo(x, y, x + w, y, rad);
+      ctx.closePath();
+    }
+
     function drawHoloGrid() {
-      // Deep cyber space sky & horizon glow
       const grad = ctx.createLinearGradient(0, 0, 0, viewH);
       grad.addColorStop(0, '#040812');
       grad.addColorStop(0.55, '#0A162C');
@@ -2741,7 +2975,6 @@
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, viewW, viewH);
 
-      // Perspective floor grid at y = 0
       const step = 3;
       const minX = Math.floor((state.me.x - 24) / step) * step;
       const maxX = minX + 48;
@@ -2782,12 +3015,11 @@
     function drawDrone(d, p, timeSec) {
       const r = d.radius * p.s;
       const coreR = d.coreR * p.s;
-      const primary = d.hitFlash > 0 ? '#FFFFFF' : (d.tier === 'heavy' ? '#FF3B5C' : d.tier === 'striker' ? '#FF7A00' : '#FF3B5C');
+      const primary = d.hitFlash > 0 ? '#FFFFFF' : (d.tier === 'striker' ? '#FF7A00' : '#FF3B5C');
 
       ctx.save();
       ctx.translate(p.x, p.y);
 
-      // Outer rotor wings
       const wingSpan = r * 1.45;
       ctx.strokeStyle = primary;
       ctx.lineWidth = Math.max(1.5, r * 0.08);
@@ -2796,14 +3028,12 @@
       ctx.lineTo(wingSpan, -r * 0.15);
       ctx.stroke();
 
-      // Hovering rotor rings
       ctx.strokeStyle = 'rgba(0, 229, 255, 0.7)';
       ctx.beginPath();
       ctx.ellipse(-wingSpan, -r * 0.18, r * 0.36, r * 0.1, 0, 0, Math.PI * 2);
       ctx.ellipse(wingSpan, -r * 0.18, r * 0.36, r * 0.1, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Hexagonal armored chassis
       ctx.beginPath();
       const sides = d.tier === 'heavy' ? 8 : 6;
       for (let i = 0; i < sides; i++) {
@@ -2820,7 +3050,6 @@
       ctx.strokeStyle = primary;
       ctx.stroke();
 
-      // Glowing weak-point CRIT core
       const pulse = 0.88 + Math.sin(timeSec * 8 + d.phase) * 0.14;
       const g = ctx.createRadialGradient(0, 0, 1, 0, 0, coreR * 1.5);
       g.addColorStop(0, '#FFFFFF');
@@ -2831,7 +3060,6 @@
       ctx.arc(0, 0, coreR * 1.45 * pulse, 0, Math.PI * 2);
       ctx.fill();
 
-      // HP bar above drone
       const bw = Math.max(36, r * 1.7);
       const bh = 5;
       const by = -r * 1.25;
@@ -2851,16 +3079,13 @@
       ctx.save();
       ctx.translate(p.x, p.y);
 
-      // Holographic torso
       ctx.fillStyle = av.hitFlash > 0 ? 'rgba(255,255,255,0.85)' : (av.team === 'green' ? 'rgba(57,255,20,0.22)' : 'rgba(0,229,255,0.22)');
       ctx.strokeStyle = col;
       ctx.lineWidth = Math.max(1.8, w * 0.08);
-      ctx.beginPath();
-      ctx.roundRect(-w * 0.5, -h * 0.25, w, h * 0.72, 6);
+      drawRoundedRectPath(-w * 0.5, -h * 0.25, w, h * 0.72, 6);
       ctx.fill();
       ctx.stroke();
 
-      // Visor head (CRIT zone)
       const headR = w * 0.34;
       ctx.beginPath();
       ctx.arc(0, -h * 0.44, headR, 0, Math.PI * 2);
@@ -2868,11 +3093,9 @@
       ctx.fill();
       ctx.stroke();
 
-      // Glowing visor strip
       ctx.fillStyle = col;
       ctx.fillRect(-headR * 0.65, -h * 0.47, headR * 1.3, headR * 0.32);
 
-      // Name & HP bar
       const bw = Math.max(44, w * 1.4);
       ctx.fillStyle = 'rgba(0,0,0,0.65)';
       ctx.fillRect(-bw / 2, -h * 0.85, bw, 5);
@@ -2898,7 +3121,6 @@
       ctx.translate(viewW * 0.72 + bobX, viewH * 0.92 + bobY + recoilKick);
       ctx.rotate(-0.18 + reloadTilt);
 
-      // Muzzle flash
       if (m.muzzleFlash > 0) {
         const fg = ctx.createRadialGradient(-52, -138, 4, -52, -138, 56);
         fg.addColorStop(0, '#FFFFFF');
@@ -2910,7 +3132,6 @@
         ctx.fill();
       }
 
-      // Main chassis
       ctx.fillStyle = '#0E172A';
       ctx.strokeStyle = '#00E5FF';
       ctx.lineWidth = 2;
@@ -2924,7 +3145,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Neon energy rails
       ctx.strokeStyle = m.reloading ? '#FFB800' : (m.ammo > 3 ? '#39FF14' : '#FF3B5C');
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -2934,7 +3154,6 @@
       ctx.lineTo(22, -18);
       ctx.stroke();
 
-      // Barrel emitter glow
       ctx.fillStyle = '#00E5FF';
       ctx.beginPath();
       ctx.arc(-40, -130, 6, 0, Math.PI * 2);
@@ -2948,7 +3167,6 @@
       const cx = w / 2, cy = h / 2, r = w * 0.45;
       rctx.clearRect(0, 0, w, h);
 
-      // Rings
       rctx.strokeStyle = 'rgba(0, 229, 255, 0.25)';
       rctx.lineWidth = 1;
       for (const f of [0.33, 0.66, 1]) {
@@ -2957,7 +3175,6 @@
         rctx.stroke();
       }
 
-      // Player FOV cone (always points up)
       rctx.fillStyle = 'rgba(0, 229, 255, 0.14)';
       rctx.beginPath();
       rctx.moveTo(cx, cy);
@@ -2972,7 +3189,7 @@
       function plot(wx, wz, color, size = 3.5) {
         const dx = wx - m.x, dz = wz - m.z;
         const rx = dx * cosY + dz * sinY;
-        const rz = -dx * sinY + dz * cosY; // negative is forward
+        const rz = -dx * sinY + dz * cosY;
         const sx = cx + clamp(rx / range, -0.95, 0.95) * r;
         const sy = cy + clamp(rz / range, -0.95, 0.95) * r;
         rctx.fillStyle = color;
@@ -2981,14 +3198,15 @@
         rctx.fill();
       }
 
-      for (const d of state.drones) plot(d.x, d.z, '#FF3B5C', d.tier === 'heavy' ? 4.8 : 3.4);
+      if (state.mode !== 'team' && state.mode !== 'free') {
+        for (const d of state.drones) plot(d.x, d.z, '#FF3B5C', d.tier === 'heavy' ? 4.8 : 3.4);
+      }
       for (const av of state.avatars.values()) {
         if (!av.alive) continue;
         const col = state.mode === 'team' ? (av.team === 'green' ? '#39FF14' : '#00E5FF') : '#FF3B5C';
         plot(av.x, av.z, col, 4);
       }
 
-      // Self dot
       rctx.fillStyle = '#FFFFFF';
       rctx.beginPath();
       rctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
@@ -2998,11 +3216,9 @@
     function renderFrame(nowMs) {
       ctx.clearRect(0, 0, viewW, viewH);
 
-      // Background when AR camera isn't active
       if (!state.cameraActive) {
         drawHoloGrid();
       } else {
-        // Subtle HUD scanline tint over real camera feed
         ctx.fillStyle = 'rgba(4, 12, 24, 0.14)';
         ctx.fillRect(0, 0, viewW, viewH);
       }
@@ -3010,17 +3226,23 @@
       if (!state.running) return;
 
       const timeSec = nowMs * 0.001;
+      const isPvp = (state.mode === 'team' || state.mode === 'free');
+      const useRealPersonAr = isPvp && state.cameraActive && profile.settings.personDetect;
 
-      // Depth-sorted entities (far to near)
       const drawList = [];
-      for (const d of state.drones) {
-        const p = project(d.x, d.y, d.z);
-        if (p) drawList.push({ z: p.z, fn: () => drawDrone(d, p, timeSec) });
-      }
-      for (const av of state.avatars.values()) {
-        if (!av.alive) continue;
-        const p = project(av.x, av.y, av.z);
-        if (p) drawList.push({ z: p.z, fn: () => drawAvatar(av, p) });
+      if (!isPvp) {
+        // Solo / Survival: draw drones only
+        for (const d of state.drones) {
+          const p = project(d.x, d.y, d.z);
+          if (p) drawList.push({ z: p.z, fn: () => drawDrone(d, p, timeSec) });
+        }
+      } else if (!useRealPersonAr) {
+        // PvP without camera / person detection: draw virtual avatars
+        for (const av of state.avatars.values()) {
+          if (!av.alive) continue;
+          const p = project(av.x, av.y, av.z);
+          if (p) drawList.push({ z: p.z, fn: () => drawAvatar(av, p) });
+        }
       }
       drawList.sort((a, b) => b.z - a.z);
       for (const item of drawList) item.fn();
@@ -3047,9 +3269,8 @@
         const p1 = project(b.x1, b.y1, b.z1);
         const p2 = project(b.x2, b.y2, b.z2);
         if (!p1 || !p2) continue;
-        const alpha = clamp(b.life / b.maxLife, 0, 1);
         ctx.save();
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = clamp(b.life / b.maxLife, 0, 1);
         ctx.strokeStyle = b.color;
         ctx.lineWidth = 6;
         ctx.lineCap = 'round';
@@ -3075,7 +3296,7 @@
         ctx.restore();
       }
 
-      // Floating damage numbers
+      // Floating hit/damage numbers
       for (const f of state.floatTexts) {
         const p = project(f.x, f.y, f.z);
         if (!p) continue;
@@ -3088,12 +3309,57 @@
         ctx.restore();
       }
 
+      // Green TARGET LOCKED box aligned cleanly with object-fit: cover video
+      if (useRealPersonAr && pgPersonLocked && pgLastPersonBox && (Date.now() - pgLastLockAt <= 350)) {
+        const videoEl = $('cameraFeed');
+        if (videoEl && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+          const { scale, offsetX, offsetY } = getCoverTransform(videoEl, viewW, viewH);
+          const [bx, by, bw, bh] = pgLastPersonBox;
+          const sx = bx * scale + offsetX;
+          const sy = by * scale + offsetY;
+          const sw = bw * scale;
+          const sh = bh * scale;
+          const enemy = findNearestEnemyAvatar();
+
+          ctx.save();
+          ctx.strokeStyle = '#39FF14';
+          ctx.lineWidth = 3;
+          ctx.shadowColor = '#39FF14';
+          ctx.shadowBlur = 10;
+          ctx.strokeRect(sx, sy, sw, sh);
+
+          ctx.shadowBlur = 0;
+          const labelY = Math.max(24, sy - 22);
+          ctx.fillStyle = 'rgba(7, 11, 20, 0.85)';
+          ctx.fillRect(sx, labelY - 12, Math.min(sw, 220), 22);
+          ctx.fillStyle = '#39FF14';
+          ctx.font = '800 12px sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(enemy ? `LOCKED • ${enemy.name}` : 'TARGET LOCKED', sx + 6, labelY + 3);
+
+          // Live target shield/HP bar directly on the green lock-on box
+          if (enemy) {
+            const barW = Math.min(sw, 220);
+            const barY = labelY + 12;
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+            ctx.fillRect(sx, barY, barW, 5);
+            ctx.fillStyle = '#39FF14';
+            ctx.fillRect(sx, barY, barW * clamp(enemy.hp / MAX_HP, 0, 1), 5);
+            if (enemy.shield > 0) {
+              ctx.fillStyle = '#00E5FF';
+              ctx.fillRect(sx, barY - 4, barW * clamp(enemy.shield / MAX_SHIELD, 0, 1), 3);
+            }
+          }
+          ctx.restore();
+        }
+      }
+
       drawBlaster(timeSec);
       drawRadar();
     }
 
     // ==============================
-    // MAIN LOOP (with FPS cap & tab pause safety)
+    // MAIN LOOP
     // ==============================
     let lastFrameMs = performance.now();
     function mainLoop(nowMs) {
@@ -3182,16 +3448,16 @@
 
     function refreshSettingsUI() {
       $('optCamera').checked = profile.settings.camera;
+      $('optPersonDetect').checked = profile.settings.personDetect;
       $('optGyro').checked = profile.settings.gyro;
       $('optLowFps').checked = profile.settings.lowFps;
       $('optSensitivity').value = profile.settings.sensitivity;
       $('sensVal').textContent = `${profile.settings.sensitivity.toFixed(1)}×`;
       $('optVolume').value = Math.round(profile.settings.volume * 100);
       $('volVal').textContent = `${Math.round(profile.settings.volume * 100)}%`;
-      $('relayUrlInput').value = profile.relayUrl || '';
+      $('relayUrlInput').value = profile.relayUrl || DEFAULT_RELAY_URL;
     }
 
-    // Navigation buttons
     document.querySelectorAll('[data-back]').forEach((btn) => {
       btn.addEventListener('click', () => { sfx.unlock(); sfx.uiClick(); showScreen(btn.dataset.back); });
     });
@@ -3201,7 +3467,6 @@
     $('btnOpenProfile').addEventListener('click', () => { sfx.unlock(); sfx.uiClick(); refreshProfileUI(); showScreen('screenProfile'); });
     $('btnOpenSettings').addEventListener('click', () => { sfx.unlock(); sfx.uiClick(); refreshSettingsUI(); showScreen('screenSettings'); });
 
-    // Mode Selection
     let chosenQuickMode = 'solo';
     document.querySelectorAll('.mode-card').forEach((card) => {
       card.addEventListener('click', () => {
@@ -3220,7 +3485,6 @@
       startOfflineMatch(chosenQuickMode);
     });
 
-    // Lobby actions
     async function ensureRelayConnected() {
       const url = $('relayUrlInput').value.trim();
       profile.relayUrl = url;
@@ -3271,27 +3535,16 @@
     $('btnCreateRoom').addEventListener('click', async () => {
       sfx.unlock(); sfx.uiClick();
       const mode = $('lobbyModeSelect').value;
-      const ok = await ensureRelayConnected();
-      if (ok) {
-        net.createRoom(profile.callsign, mode);
-      } else {
-        createOfflineSimRoom(mode);
-      }
+      if (await ensureRelayConnected()) net.createRoom(profile.callsign, mode);
+      else createOfflineSimRoom(mode);
     });
 
     $('btnJoinRoom').addEventListener('click', async () => {
       sfx.unlock(); sfx.uiClick();
       const code = $('joinCodeInput').value.trim().toUpperCase();
-      if (code.length < 4) {
-        showToast('Enter a 5-character room code.');
-        return;
-      }
-      const ok = await ensureRelayConnected();
-      if (ok) {
-        net.joinRoom(code, profile.callsign);
-      } else {
-        createOfflineSimRoom($('lobbyModeSelect').value, code);
-      }
+      if (code.length < 4) { showToast('Enter a 5-character room code.'); return; }
+      if (await ensureRelayConnected()) net.joinRoom(code, profile.callsign);
+      else createOfflineSimRoom($('lobbyModeSelect').value, code);
     });
 
     $('btnTeamCyan').addEventListener('click', () => {
@@ -3326,11 +3579,8 @@
     $('btnStartRoomMatch').addEventListener('click', () => {
       sfx.unlock(); sfx.uiClick();
       if (!state.room) return;
-      if (state.online && net.connected) {
-        net.startMatch();
-      } else {
-        startOfflineMatch(state.room.mode);
-      }
+      if (state.online && net.connected) net.startMatch();
+      else startOfflineMatch(state.room.mode);
     });
 
     $('btnCopyInvite').addEventListener('click', async () => {
@@ -3355,7 +3605,6 @@
       showScreen('screenHome');
     });
 
-    // Profile & Settings
     $('btnSaveCallsign').addEventListener('click', () => {
       sfx.uiClick();
       const val = $('callsignInput').value.replace(/[^\w\- ]+/g, '').trim().slice(0, 16);
@@ -3376,6 +3625,7 @@
     });
 
     $('optCamera').addEventListener('change', (e) => { profile.settings.camera = e.target.checked; saveProfile(); });
+    $('optPersonDetect').addEventListener('change', (e) => { profile.settings.personDetect = e.target.checked; saveProfile(); });
     $('optGyro').addEventListener('change', (e) => { profile.settings.gyro = e.target.checked; saveProfile(); });
     $('optLowFps').addEventListener('change', (e) => { profile.settings.lowFps = e.target.checked; saveProfile(); });
     $('optSensitivity').addEventListener('input', (e) => {
@@ -3389,7 +3639,6 @@
       saveProfile();
     });
 
-    // Pause / Summary buttons
     function openPause(title = 'Match Paused') {
       state.paused = true;
       state.firingHeld = false;
@@ -3414,6 +3663,7 @@
       state.running = false;
       state.paused = false;
       $('hud').classList.remove('active');
+      $('arLockStatus').style.display = 'none';
       stopCamera();
       showScreen('screenHome');
     });
@@ -3436,7 +3686,6 @@
     // ==============================
     // TOUCH / POINTER / KEYBOARD CONTROLS
     // ==============================
-    // Fire & Reload buttons
     const fireBtn = $('fireBtn');
     fireBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
@@ -3453,7 +3702,6 @@
       triggerReload();
     });
 
-    // Virtual Joystick
     const joyZone = $('joystickZone');
     const joyKnob = $('joystickKnob');
     let joyPointerId = null;
@@ -3490,7 +3738,6 @@
     joyZone.addEventListener('pointerup', releaseJoy);
     joyZone.addEventListener('pointercancel', releaseJoy);
 
-    // Drag anywhere on canvas to look around
     let lookPointerId = null;
     let lastLookX = 0, lastLookY = 0;
     canvas.addEventListener('pointerdown', (e) => {
@@ -3514,7 +3761,6 @@
     canvas.addEventListener('pointerup', endLook);
     canvas.addEventListener('pointercancel', endLook);
 
-    // Desktop keyboard support
     window.addEventListener('keydown', (e) => {
       state.keys[e.code] = true;
       if (!state.running || state.paused) return;
@@ -3526,7 +3772,7 @@
     window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
 
     // ==============================
-    // INIT & INVITE URL PARAMS (?room=CODE&relay=URL)
+    // INIT & INVITE URL PARAMS
     // ==============================
     refreshProfileUI();
     refreshSettingsUI();
